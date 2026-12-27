@@ -1,0 +1,3 @@
+tags:
+  golden:
+    skip: "Run with --tags golden --run-skipped"
