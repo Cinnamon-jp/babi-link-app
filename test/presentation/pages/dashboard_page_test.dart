@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:babi_link/app.dart';
 import 'package:babi_link/data/demo/demo_preset.dart';
@@ -16,6 +17,21 @@ import 'package:babi_link/presentation/widgets/record_edit_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _FixedRandom implements Random {
+  _FixedRandom(this._value);
+
+  final int _value;
+
+  @override
+  bool nextBool() => _value.isEven;
+
+  @override
+  double nextDouble() => 0.0;
+
+  @override
+  int nextInt(int max) => _value % max;
+}
 
 class _ControlledAsyncAnalyzer implements CryReasonAnalyzer {
   final List<({Completer<CryAnalysisResult> completer, CryAnalysisInput input})>
@@ -38,6 +54,7 @@ Future<
   required DateTime Function() clock,
   bool enableDemoControls = true,
   CryReasonAnalyzer? analyzer,
+  Random? random,
   Map<String, Object> initialPrefs = const {},
 }) async {
   SharedPreferences.setMockInitialValues(initialPrefs);
@@ -61,6 +78,7 @@ Future<
     analyzer: analyzer ?? const RuleBasedCryReasonAnalyzer(),
     demoSensorControl: sensorRepo,
     clock: clock,
+    random: random ?? Random(0),
     enableDemoControls: enableDemoControls,
   );
   await dashboardController.initialize();
@@ -745,5 +763,318 @@ void main() {
         },
       );
     }
+
+    testWidgets(
+      'removes redundant labels visually while retaining Semantics labels',
+      (tester) async {
+        final env = await _createControllers(clock: () => baseNow);
+        addTearDown(() async {
+          env.dashboard.dispose();
+          env.theme.dispose();
+          await env.sensor.dispose();
+        });
+
+        final handle = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            BabiLinkApp(
+              dashboardController: env.dashboard,
+              themeController: env.theme,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('おむつセンサー（仮目安）'), findsNothing);
+          expect(find.text('お世話の記録'), findsNothing);
+          expect(find.text('編集'), findsNothing);
+          expect(find.text('タップで時刻修正'), findsNothing);
+          expect(find.text('目安 1.0–3.0%'), findsNothing);
+          expect(find.text('目安 5.5–7.5'), findsNothing);
+
+          expect(
+            tester.getSemantics(find.byKey(const Key('urea_metric_card'))).label,
+            contains('目安 1.0–3.0%'),
+          );
+          expect(
+            tester.getSemantics(find.byKey(const Key('ph_metric_card'))).label,
+            contains('目安 5.5–7.5'),
+          );
+          expect(
+            tester.getSemantics(find.byKey(const Key('diaper_record_card'))).label,
+            contains('タップして編集'),
+          );
+          expect(
+            tester.getSemantics(find.byKey(const Key('feeding_record_card'))).label,
+            contains('タップして編集'),
+          );
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'AppBar sensor status button distinguishes all 5 states and shows SnackBar on tap',
+      (tester) async {
+        final env = await _createControllers(clock: () => baseNow);
+        addTearDown(() async {
+          env.dashboard.dispose();
+          env.theme.dispose();
+          await env.sensor.dispose();
+        });
+
+        await tester.pumpWidget(
+          BabiLinkApp(
+            dashboardController: env.dashboard,
+            themeController: env.theme,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final indicatorFinder = find.byKey(const Key('sensor_status_indicator'));
+        expect(indicatorFinder, findsOneWidget);
+        expect(
+          find.descendant(
+            of: indicatorFinder,
+            matching: find.byIcon(Icons.sensors_rounded),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(indicatorFinder);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('おむつセンサー: 接続済'), findsOneWidget);
+        expect(find.textContaining('最終計測:'), findsOneWidget);
+
+        // Stale connected
+        await env.sensor.applySnapshot(
+          UrineSensorSnapshot(
+            status: SensorConnectionStatus.connected,
+            ureaPercent: 2.0,
+            ph: 6.4,
+            measuredAt: baseNow.subtract(const Duration(hours: 7)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: indicatorFinder,
+            matching: find.byIcon(Icons.sync_problem_rounded),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(indicatorFinder);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('鮮度切れ（6時間超'), findsOneWidget);
+
+        // Connecting
+        await env.sensor.applySnapshot(
+          UrineSensorSnapshot(
+            status: SensorConnectionStatus.connecting,
+            ureaPercent: null,
+            ph: null,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: indicatorFinder,
+            matching: find.byIcon(Icons.sync_rounded),
+          ),
+          findsOneWidget,
+        );
+
+        // Disconnected
+        await env.sensor.applySnapshot(
+          const UrineSensorSnapshot.disconnected(),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: indicatorFinder,
+            matching: find.byIcon(Icons.sensors_off_rounded),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(indicatorFinder);
+        await tester.pumpAndSettle();
+        expect(find.text('おむつセンサー: 未接続'), findsOneWidget);
+
+        // Error
+        env.sensor.emitErrorForTest(Exception('boom'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: indicatorFinder,
+            matching: find.byIcon(Icons.portable_wifi_off_rounded),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(indicatorFinder);
+        await tester.pumpAndSettle();
+        expect(find.text('おむつセンサー: 読取エラー'), findsOneWidget);
+      },
+    );
+
+    test(
+      'all 20 care hints are unique, forbidden-word free, and health hints advise clinic consultation',
+      () {
+        final seen = <String>{};
+        for (final reason in CryReason.values) {
+          expect(reason.careHints.length, 5);
+          expect(reason.careHint, reason.careHints.first);
+          for (final hint in reason.careHints) {
+            expect(seen.add(hint), isTrue, reason: 'Duplicate hint: $hint');
+            expect(hint, isNot(contains('正常')));
+            expect(hint, isNot(contains('注意')));
+            expect(hint, isNot(contains('泣き声')));
+            if (reason == CryReason.health) {
+              expect(hint, contains('医療機関'));
+            }
+          }
+        }
+        expect(seen.length, 20);
+      },
+    );
+
+    testWidgets(
+      'care hint re-rolls to a different hint on same preset and stays stable on resume, theme change, and minor slider tweaks',
+      (tester) async {
+        final env = await _createControllers(
+          clock: () => baseNow,
+          random: _FixedRandom(0),
+        );
+        addTearDown(() async {
+          env.dashboard.dispose();
+          env.theme.dispose();
+          await env.sensor.dispose();
+        });
+
+        await tester.pumpWidget(
+          BabiLinkApp(
+            dashboardController: env.dashboard,
+            themeController: env.theme,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final initialHint = env.dashboard.currentCareHint;
+        expect(initialHint, isNotNull);
+
+        // Same reason on app resume does not re-roll
+        await env.dashboard.onAppResumed();
+        await tester.pumpAndSettle();
+        expect(env.dashboard.currentCareHint, initialHint);
+
+        // Theme change does not re-roll
+        await env.theme.setThemeMode(ThemeMode.dark);
+        await tester.pumpAndSettle();
+        expect(env.dashboard.currentCareHint, initialHint);
+
+        // Minor slider tweak keeping same top reason does not re-roll
+        await env.dashboard.updateDemoUrineValues(ureaPercent: 2.2);
+        await tester.pumpAndSettle();
+        expect(env.dashboard.currentCareHint, initialHint);
+
+        // Applying same preset repeatedly MUST pick a different hint every time
+        await env.dashboard.applyDemoPreset(DemoPresetType.sleepyOrComfort);
+        await tester.pumpAndSettle();
+        final afterFirstPreset = env.dashboard.currentCareHint;
+        expect(afterFirstPreset, isNot(equals(initialHint)));
+
+        await env.dashboard.applyDemoPreset(DemoPresetType.sleepyOrComfort);
+        await tester.pumpAndSettle();
+        final afterSecondPreset = env.dashboard.currentCareHint;
+        expect(afterSecondPreset, isNot(equals(afterFirstPreset)));
+      },
+    );
+
+    for (final size in const [
+      Size(390, 844),
+      Size(412, 915),
+    ]) {
+      testWidgets(
+        'fits completely in one screen with longest 36-char hint and system bars at ${size.width.toInt()}x${size.height.toInt()}',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.padding = const FakeViewPadding(
+            left: 0,
+            top: 36,
+            right: 0,
+            bottom: 48,
+          );
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetPadding);
+
+          // index 3 is the longest 36-char sleepyOrComfort hint.
+          final env = await _createControllers(
+            clock: () => baseNow,
+            random: _FixedRandom(3),
+          );
+          addTearDown(() async {
+            env.dashboard.dispose();
+            env.theme.dispose();
+            await env.sensor.dispose();
+          });
+
+          await tester.pumpWidget(
+            BabiLinkApp(
+              dashboardController: env.dashboard,
+              themeController: env.theme,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(
+            env.dashboard.currentCareHint,
+            CryReason.sleepyOrComfort.careHints[3],
+          );
+          final maxHintLength = CryReason.values
+              .expand((r) => r.careHints)
+              .map((h) => h.length)
+              .reduce(max);
+          expect(env.dashboard.currentCareHint!.length, maxHintLength);
+          expect(tester.takeException(), isNull);
+          final scrollableState = tester.state<ScrollableState>(
+            find.byType(Scrollable),
+          );
+          expect(scrollableState.position.maxScrollExtent, 0.0);
+        },
+      );
+    }
+
+    testWidgets(
+      'renders without overflow at 320x568 with TextScaler.linear(2.0)',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 568);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final env = await _createControllers(clock: () => baseNow);
+        addTearDown(() async {
+          env.dashboard.dispose();
+          env.theme.dispose();
+          await env.sensor.dispose();
+        });
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 568),
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: BabiLinkApp(
+              dashboardController: env.dashboard,
+              themeController: env.theme,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

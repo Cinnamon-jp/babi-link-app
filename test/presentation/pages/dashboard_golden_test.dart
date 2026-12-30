@@ -3,6 +3,7 @@
 library;
 
 import 'dart:io';
+import 'dart:math';
 
 import 'package:babi_link/app.dart';
 import 'package:babi_link/data/demo/demo_preset.dart';
@@ -81,6 +82,7 @@ Future<void> _pumpGoldenApp(
     analyzer: const RuleBasedCryReasonAnalyzer(),
     demoSensorControl: sensorRepo,
     clock: () => fixedNow,
+    random: Random(0),
   );
   await dashboardController.initialize();
 
