@@ -5,7 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/elapsed_time_formatter.dart';
 import '../../domain/models/care_records.dart';
 
-/// お世話記録セクション（v3 刷新: 2 列横並び・操作可能カード全体タップ）。
+/// お世話記録セクション（文字量削減 v3: 見出し・編集文字廃止＋カテゴリ色鉛筆バッジ）。
 ///
 /// メインカードでは経過時間のみを表示する（絶対ローカル時刻は編集ダイアログ・SnackBar で表示）。
 class CareRecordsSection extends StatelessWidget {
@@ -24,7 +24,8 @@ class CareRecordsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final palette = context.babiPalette;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final diaperElapsed =
         formatElapsedTime(careRecords.latestDiaperAtUtc, nowUtc);
     final feedingElapsed =
@@ -37,6 +38,10 @@ class CareRecordsSection extends StatelessWidget {
       title: 'おむつ替え',
       primaryValue: diaperElapsed,
       secondaryText: '24時間で $diaperCount24h回',
+      badgeBackground: isDark
+          ? palette.quickDiaper.background
+          : palette.diaper.background,
+      accentColor: palette.diaper.accent,
       semanticsLabel:
           '前回のおむつ替え、$diaperElapsed、24時間で$diaperCount24h回。タップして編集',
       onEdit: onEditDiaper,
@@ -47,8 +52,11 @@ class CareRecordsSection extends StatelessWidget {
       editButtonKey: const Key('edit_feeding_button'),
       title: '前回のご飯',
       primaryValue: feedingElapsed,
-      secondaryText: 'タップで時刻修正',
-      semanticsLabel: '前回のご飯、$feedingElapsed。タップで時刻修正',
+      badgeBackground: isDark
+          ? palette.quickFeeding.background
+          : palette.hungry.background,
+      accentColor: palette.hungry.accent,
+      semanticsLabel: '前回のご飯、$feedingElapsed。タップして編集',
       onEdit: onEditFeeding,
     );
 
@@ -56,34 +64,26 @@ class CareRecordsSection extends StatelessWidget {
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final isSingleColumn = width < 360 || textScale >= 1.20;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'お世話の記録',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (isSingleColumn) ...[
+    if (isSingleColumn) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           diaperCard,
           const SizedBox(height: 10),
           feedingCard,
-        ] else
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: diaperCard),
-                const SizedBox(width: 10),
-                Expanded(child: feedingCard),
-              ],
-            ),
-          ),
-      ],
+        ],
+      );
+    }
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: diaperCard),
+          const SizedBox(width: 10),
+          Expanded(child: feedingCard),
+        ],
+      ),
     );
   }
 }
@@ -94,7 +94,9 @@ class _CareRecordCard extends StatelessWidget {
     required this.editButtonKey,
     required this.title,
     required this.primaryValue,
-    required this.secondaryText,
+    this.secondaryText,
+    required this.badgeBackground,
+    required this.accentColor,
     required this.semanticsLabel,
     required this.onEdit,
   });
@@ -103,7 +105,9 @@ class _CareRecordCard extends StatelessWidget {
   final Key editButtonKey;
   final String title;
   final String primaryValue;
-  final String secondaryText;
+  final String? secondaryText;
+  final Color badgeBackground;
+  final Color accentColor;
   final String semanticsLabel;
   final VoidCallback onEdit;
 
@@ -111,98 +115,118 @@ class _CareRecordCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = context.babiPalette;
+    final isDark = theme.brightness == Brightness.dark;
+    const radius = BorderRadius.all(Radius.circular(18));
 
-    // InkWell の SemanticsAction.tap を消さずに単一の自然な読み上げを実現するため、
-    // Semantics -> Material(cardKey) -> InkWell(editButtonKey) -> ExcludeSemantics の階層を厳守する。
+    // Semantics -> DecoratedBox(角丸一致の影) -> Material(cardKey) -> InkWell(editButtonKey) -> ExcludeSemantics
+    // の階層を厳守し、InkWell の SemanticsAction.tap と単一読み上げ・両 Key を両立させる。
     return Semantics(
       container: true,
       button: true,
       label: semanticsLabel,
-      child: Material(
-        key: cardKey,
-        color: theme.colorScheme.surfaceContainerLowest,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: palette.interactiveCardBorder),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: isDark
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: editButtonKey,
-          onTap: onEdit,
-          child: ExcludeSemantics(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
+        child: Material(
+          key: cardKey,
+          color: theme.colorScheme.surfaceContainerLowest,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(color: palette.interactiveCardBorder),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: editButtonKey,
+            onTap: onEdit,
+            splashColor: accentColor.withValues(alpha: 0.12),
+            highlightColor: accentColor.withValues(alpha: 0.08),
+            child: ExcludeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisAlignment: MainAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: badgeBackground,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: accentColor.withValues(alpha: 0.28),
+                              width: 1,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.edit_rounded,
+                            size: 14,
+                            color: accentColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
                         child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
+                          primaryValue,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
                             color: theme.colorScheme.onSurface,
+                            height: 1.15,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '編集',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontSize: 11.5,
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 15,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        primaryValue,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: theme.colorScheme.onSurface,
-                          height: 1.15,
+                    ),
+                    if (secondaryText != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        secondaryText!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 12,
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    secondaryText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: 12,
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
+                    ],
+                  ],
+                ),
               ),
             ),
           ),

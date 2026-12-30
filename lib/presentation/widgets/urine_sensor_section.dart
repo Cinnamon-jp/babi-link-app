@@ -5,9 +5,10 @@ import '../../core/constants/analysis_thresholds.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/models/urine_sensor_data.dart';
 
-/// おむつセンサー（尿素量 %・尿 pH）を表示する 2 列レスポンシブセクション（v3 刷新）。
+/// おむつセンサー（尿素量 %・尿 pH）を表示する 2 列レスポンシブセクション（文字量削減 v3）。
 ///
-/// 泣き声の音声データは今回対象外のため UI 上に一切表示しない。
+/// 見出し行と「目安 x–y」行を削除し、4 数値目盛り（最小・目安下限・目安上限・最大）を
+/// `_RangeGaugePainter` 内で直接描画する。泣き声の音声データは UI 上に表示しない。
 class UrineSensorSection extends StatelessWidget {
   const UrineSensorSection({
     super.key,
@@ -20,34 +21,6 @@ class UrineSensorSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = context.babiPalette;
-    final isConnected = snapshot.status == SensorConnectionStatus.connected;
-    final isStale = isConnected && snapshot.isStale(nowUtc);
-
-    final (String connectionText, Color dotColor) = switch (snapshot.status) {
-      SensorConnectionStatus.connected when isStale => (
-          '鮮度切れ',
-          palette.high.foreground,
-        ),
-      SensorConnectionStatus.connected => (
-          '接続済',
-          palette.inRange.foreground,
-        ),
-      SensorConnectionStatus.connecting => (
-          '接続中',
-          palette.low.foreground,
-        ),
-      SensorConnectionStatus.disconnected => (
-          '未接続',
-          palette.unknown.foreground,
-        ),
-      SensorConnectionStatus.error => (
-          'エラー',
-          palette.high.foreground,
-        ),
-    };
-
     final ureaUsable = snapshot.isUreaUsable(nowUtc);
     final phUsable = snapshot.isPhUsable(nowUtc);
     final ureaStatus = snapshot.ureaStatus(nowUtc);
@@ -63,7 +36,11 @@ class UrineSensorSection extends StatelessWidget {
       max: AnalysisThresholds.ureaDisplayMaxPercent,
       minLabel: '0',
       maxLabel: '5%',
-      targetLabel:
+      targetMinLabel:
+          AnalysisThresholds.ureaTargetMinPercent.toStringAsFixed(1),
+      targetMaxLabel:
+          AnalysisThresholds.ureaTargetMaxPercent.toStringAsFixed(1),
+      semanticsTargetLabel:
           '目安 ${AnalysisThresholds.ureaTargetMinPercent.toStringAsFixed(1)}–${AnalysisThresholds.ureaTargetMaxPercent.toStringAsFixed(1)}%',
       targetMin: AnalysisThresholds.ureaTargetMinPercent,
       targetMax: AnalysisThresholds.ureaTargetMaxPercent,
@@ -80,7 +57,9 @@ class UrineSensorSection extends StatelessWidget {
       max: AnalysisThresholds.phDisplayMax,
       minLabel: AnalysisThresholds.phDisplayMin.toStringAsFixed(1),
       maxLabel: AnalysisThresholds.phDisplayMax.toStringAsFixed(1),
-      targetLabel:
+      targetMinLabel: AnalysisThresholds.phTargetMin.toStringAsFixed(1),
+      targetMaxLabel: AnalysisThresholds.phTargetMax.toStringAsFixed(1),
+      semanticsTargetLabel:
           '目安 ${AnalysisThresholds.phTargetMin.toStringAsFixed(1)}–${AnalysisThresholds.phTargetMax.toStringAsFixed(1)}',
       targetMin: AnalysisThresholds.phTargetMin,
       targetMax: AnalysisThresholds.phTargetMax,
@@ -92,67 +71,26 @@ class UrineSensorSection extends StatelessWidget {
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final isSingleColumn = width < 360 || textScale >= 1.20;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Text(
-                'おむつセンサー（仮目安）',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Semantics(
-              label: 'センサー状態: $connectionText',
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: dotColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    connectionText,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontSize: 12,
-                      color: dotColor,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (isSingleColumn) ...[
+    if (isSingleColumn) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           ureaCard,
           const SizedBox(height: 10),
           phCard,
-        ] else
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: ureaCard),
-                const SizedBox(width: 10),
-                Expanded(child: phCard),
-              ],
-            ),
-          ),
-      ],
+        ],
+      );
+    }
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: ureaCard),
+          const SizedBox(width: 10),
+          Expanded(child: phCard),
+        ],
+      ),
     );
   }
 }
@@ -167,7 +105,9 @@ class _MetricGaugeCard extends StatelessWidget {
     required this.max,
     required this.minLabel,
     required this.maxLabel,
-    required this.targetLabel,
+    required this.targetMinLabel,
+    required this.targetMaxLabel,
+    required this.semanticsTargetLabel,
     required this.targetMin,
     required this.targetMax,
     required this.status,
@@ -181,7 +121,9 @@ class _MetricGaugeCard extends StatelessWidget {
   final double max;
   final String minLabel;
   final String maxLabel;
-  final String targetLabel;
+  final String targetMinLabel;
+  final String targetMaxLabel;
+  final String semanticsTargetLabel;
   final double targetMin;
   final double targetMax;
   final UrineMetricStatus status;
@@ -191,6 +133,7 @@ class _MetricGaugeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = context.babiPalette;
+    final textScaler = MediaQuery.textScalerOf(context);
 
     final (IconData statusIcon, StatusBadgeColors statusColors) =
         switch (status) {
@@ -212,9 +155,29 @@ class _MetricGaugeCard extends StatelessWidget {
         ),
     };
 
+    final rangeLabelStyle = (theme.textTheme.labelSmall ?? const TextStyle())
+        .copyWith(
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+      height: 1.2,
+      color: theme.colorScheme.onSurface,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final endpointLabelStyle = (theme.textTheme.labelSmall ?? const TextStyle())
+        .copyWith(
+      fontSize: 10.5,
+      fontWeight: FontWeight.w400,
+      height: 1.2,
+      color: theme.colorScheme.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    // OEM フォントの行送り増による下端クリップを防ぐため、1.35 倍の余白を確保する。
+    final paintHeight =
+        16.0 + 4.0 + textScaler.scale(11.0 * 1.35).ceilToDouble();
+
     return Semantics(
       container: true,
-      label: '$title $valueText $statusLabel、$targetLabel',
+      label: '$title $valueText $statusLabel、$semanticsTargetLabel',
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         decoration: BoxDecoration(
@@ -288,9 +251,9 @@ class _MetricGaugeCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              // 3行目: スリムゲージ（境界線マーカー付き）
+              // 3行目: スリムゲージ＋4 数値目盛り（境界縦線真下優先描画）
               SizedBox(
-                height: 16,
+                height: paintHeight,
                 width: double.infinity,
                 child: CustomPaint(
                   painter: _RangeGaugePainter(
@@ -299,6 +262,13 @@ class _MetricGaugeCard extends StatelessWidget {
                     max: max,
                     targetMin: targetMin,
                     targetMax: targetMax,
+                    minLabel: minLabel,
+                    maxLabel: maxLabel,
+                    targetMinLabel: targetMinLabel,
+                    targetMaxLabel: targetMaxLabel,
+                    rangeLabelStyle: rangeLabelStyle,
+                    endpointLabelStyle: endpointLabelStyle,
+                    textScaler: textScaler,
                     trackColor: palette.gaugeTrack,
                     targetColor: palette.gaugeTargetRange,
                     boundaryColor: palette.gaugeBoundaryMarker,
@@ -306,44 +276,6 @@ class _MetricGaugeCard extends StatelessWidget {
                     markerOutlineColor: theme.colorScheme.surfaceContainerLowest,
                   ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              // 4行目: スケール行（最小・中央目安・最大を FittedBox 保護）
-              Row(
-                children: [
-                  Text(
-                    minLabel,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 11,
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        targetLabel,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 11,
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    maxLabel,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 11,
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
               ),
             ],
           ),
@@ -360,6 +292,13 @@ class _RangeGaugePainter extends CustomPainter {
     required this.max,
     required this.targetMin,
     required this.targetMax,
+    required this.minLabel,
+    required this.maxLabel,
+    required this.targetMinLabel,
+    required this.targetMaxLabel,
+    required this.rangeLabelStyle,
+    required this.endpointLabelStyle,
+    required this.textScaler,
     required this.trackColor,
     required this.targetColor,
     required this.boundaryColor,
@@ -372,19 +311,30 @@ class _RangeGaugePainter extends CustomPainter {
   final double max;
   final double targetMin;
   final double targetMax;
+  final String minLabel;
+  final String maxLabel;
+  final String targetMinLabel;
+  final String targetMaxLabel;
+  final TextStyle rangeLabelStyle;
+  final TextStyle endpointLabelStyle;
+  final TextScaler textScaler;
   final Color trackColor;
   final Color targetColor;
   final Color boundaryColor;
   final Color markerColor;
   final Color markerOutlineColor;
 
+  static const double _gaugeBandHeight = 16.0;
+  static const double _labelGapTop = 4.0;
+  static const double _minTickHorizontalGap = 3.0;
+
   @override
   void paint(Canvas canvas, Size size) {
     final span = max - min;
-    if (span <= 0) return;
+    if (span <= 0 || size.width <= 0) return;
 
     const barHeight = 7.0;
-    final barTop = (size.height - barHeight) / 2;
+    final barTop = (_gaugeBandHeight - barHeight) / 2;
     final trackRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(0, barTop, size.width, barHeight),
       const Radius.circular(barHeight / 2),
@@ -420,9 +370,75 @@ class _RangeGaugePainter extends CustomPainter {
     final current = value;
     if (current != null && current.isFinite) {
       final markerX = ((current - min) / span).clamp(0.0, 1.0) * size.width;
-      final center = Offset(markerX, size.height / 2);
+      final center = Offset(markerX, _gaugeBandHeight / 2);
       canvas.drawCircle(center, 6.8, Paint()..color = markerOutlineColor);
       canvas.drawCircle(center, 4.9, Paint()..color = markerColor);
+    }
+
+    // 下段 4 数値目盛り: 境界数値（targetMin / targetMax）の縦線真下位置を最優先で維持する。
+    final labelY = _gaugeBandHeight + _labelGapTop;
+
+    final targetMinPainter = _layoutText(targetMinLabel, rangeLabelStyle);
+    final targetMaxPainter = _layoutText(targetMaxLabel, rangeLabelStyle);
+
+    final targetMinX = (targetStartX - targetMinPainter.width / 2)
+        .clamp(0.0, (size.width - targetMinPainter.width).clamp(0.0, size.width));
+    final targetMaxX = (targetEndX - targetMaxPainter.width / 2)
+        .clamp(0.0, (size.width - targetMaxPainter.width).clamp(0.0, size.width));
+
+    targetMinPainter.paint(canvas, Offset(targetMinX, labelY));
+    targetMaxPainter.paint(canvas, Offset(targetMaxX, labelY));
+
+    // 両端ラベルは間隔 < 3dp の極端条件のみ段階縮小（必要時は省略）して境界位置を壊さない。
+    _paintEndpointLabel(
+      canvas: canvas,
+      text: minLabel,
+      availableWidth: targetMinX - _minTickHorizontalGap,
+      isLeft: true,
+      totalWidth: size.width,
+      labelY: labelY,
+    );
+    _paintEndpointLabel(
+      canvas: canvas,
+      text: maxLabel,
+      availableWidth:
+          size.width - (targetMaxX + targetMaxPainter.width) - _minTickHorizontalGap,
+      isLeft: false,
+      totalWidth: size.width,
+      labelY: labelY,
+    );
+  }
+
+  TextPainter _layoutText(String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: textScaler,
+      maxLines: 1,
+    )..layout();
+    return painter;
+  }
+
+  void _paintEndpointLabel({
+    required Canvas canvas,
+    required String text,
+    required double availableWidth,
+    required bool isLeft,
+    required double totalWidth,
+    required double labelY,
+  }) {
+    if (availableWidth <= 0) return;
+    final baseFontSize = endpointLabelStyle.fontSize ?? 10.5;
+    for (final factor in const [1.0, 0.85, 0.72]) {
+      final candidateStyle = factor == 1.0
+          ? endpointLabelStyle
+          : endpointLabelStyle.copyWith(fontSize: baseFontSize * factor);
+      final painter = _layoutText(text, candidateStyle);
+      if (painter.width <= availableWidth) {
+        final dx = isLeft ? 0.0 : totalWidth - painter.width;
+        painter.paint(canvas, Offset(dx, labelY));
+        return;
+      }
     }
   }
 
@@ -433,6 +449,13 @@ class _RangeGaugePainter extends CustomPainter {
         oldDelegate.max != max ||
         oldDelegate.targetMin != targetMin ||
         oldDelegate.targetMax != targetMax ||
+        oldDelegate.minLabel != minLabel ||
+        oldDelegate.maxLabel != maxLabel ||
+        oldDelegate.targetMinLabel != targetMinLabel ||
+        oldDelegate.targetMaxLabel != targetMaxLabel ||
+        oldDelegate.rangeLabelStyle != rangeLabelStyle ||
+        oldDelegate.endpointLabelStyle != endpointLabelStyle ||
+        oldDelegate.textScaler != textScaler ||
         oldDelegate.trackColor != trackColor ||
         oldDelegate.targetColor != targetColor ||
         oldDelegate.boundaryColor != boundaryColor ||

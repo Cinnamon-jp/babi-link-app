@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/analysis_thresholds.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/elapsed_time_formatter.dart';
+import '../../domain/models/urine_sensor_data.dart';
 import '../controllers/dashboard_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../widgets/care_records_section.dart';
@@ -15,7 +16,7 @@ import '../widgets/quick_record_bar.dart';
 import '../widgets/record_edit_dialog.dart';
 import '../widgets/urine_sensor_section.dart';
 
-/// BabiLink メイン 1 画面ダッシュボード（v3 刷新: 1 画面完結レイアウト）。
+/// BabiLink メイン 1 画面ダッシュボード（文字量削減・視覚アフォーダンス刷新 v3）。
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
@@ -150,6 +151,66 @@ class _DashboardPageState extends State<DashboardPage>
         ThemeMode.dark => Icons.dark_mode_rounded,
       };
 
+  ({
+    IconData icon,
+    Color color,
+    bool showDot,
+    String tooltip,
+    String snackMessage,
+  }) _resolveSensorIndicator({
+    required UrineSensorSnapshot snapshot,
+    required DateTime nowUtc,
+    required BabiLinkPalette palette,
+  }) {
+    final isStale = snapshot.status == SensorConnectionStatus.connected &&
+        snapshot.isStale(nowUtc);
+    final measured = snapshot.measuredAt;
+    final timeText =
+        measured != null ? formatAbsoluteLocalTime(measured, nowUtc) : null;
+
+    return switch (snapshot.status) {
+      SensorConnectionStatus.connected when isStale => (
+          icon: Icons.sync_problem_rounded,
+          color: palette.high.foreground,
+          showDot: false,
+          tooltip: 'おむつセンサー: 鮮度切れ（6時間超）',
+          snackMessage: timeText == null
+              ? 'おむつセンサー: 鮮度切れ（6時間超）'
+              : 'おむつセンサー: 鮮度切れ（6時間超・最終計測: $timeText）',
+        ),
+      SensorConnectionStatus.connected => (
+          icon: Icons.sensors_rounded,
+          color: palette.inRange.foreground,
+          showDot: true,
+          tooltip: 'おむつセンサー: 接続済',
+          snackMessage: timeText == null
+              ? 'おむつセンサー: 接続済'
+              : 'おむつセンサー: 接続済（最終計測: $timeText）',
+        ),
+      SensorConnectionStatus.connecting => (
+          icon: Icons.sync_rounded,
+          color: palette.low.foreground,
+          showDot: false,
+          tooltip: 'おむつセンサー: 接続中',
+          snackMessage: 'おむつセンサー: 接続中',
+        ),
+      SensorConnectionStatus.disconnected => (
+          icon: Icons.sensors_off_rounded,
+          color: palette.unknown.foreground,
+          showDot: false,
+          tooltip: 'おむつセンサー: 未接続',
+          snackMessage: 'おむつセンサー: 未接続',
+        ),
+      SensorConnectionStatus.error => (
+          icon: Icons.portable_wifi_off_rounded,
+          color: palette.high.foreground,
+          showDot: false,
+          tooltip: 'おむつセンサー: 読取エラー',
+          snackMessage: 'おむつセンサー: 読取エラー',
+        ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -165,6 +226,11 @@ class _DashboardPageState extends State<DashboardPage>
         final careRecords = widget.controller.careRecords;
         final urineSnapshot = widget.controller.urineSnapshot;
         final nowUtc = widget.controller.nowUtc;
+        final sensorMeta = _resolveSensorIndicator(
+          snapshot: urineSnapshot,
+          nowUtc: nowUtc,
+          palette: palette,
+        );
 
         final quickBar = QuickRecordBar(
           onRecordDiaper: _handleQuickDiaper,
@@ -181,7 +247,13 @@ class _DashboardPageState extends State<DashboardPage>
             title: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('BabiLink'),
+                const Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text('BabiLink'),
+                  ),
+                ),
                 if (careRecords.isSampleData) ...[
                   const SizedBox(width: 8),
                   Flexible(
@@ -212,6 +284,43 @@ class _DashboardPageState extends State<DashboardPage>
               ],
             ),
             actions: [
+              IconButton(
+                key: const Key('sensor_status_indicator'),
+                tooltip: sensorMeta.tooltip,
+                onPressed: () => _showMessageSnackBar(sensorMeta.snackMessage),
+                icon: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(
+                        sensorMeta.icon,
+                        size: 20,
+                        color: sensorMeta.color,
+                      ),
+                      if (sensorMeta.showDot)
+                        Positioned(
+                          right: 0,
+                          top: 1,
+                          child: Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: sensorMeta.color,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: theme.colorScheme.surface,
+                                width: 1,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
               PopupMenuButton<ThemeMode>(
                 key: const Key('theme_mode_button'),
                 tooltip: 'テーマ切替',
@@ -269,7 +378,10 @@ class _DashboardPageState extends State<DashboardPage>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            CryReasonHeroCard(result: analysis),
+                            CryReasonHeroCard(
+                              result: analysis,
+                              careHint: widget.controller.currentCareHint,
+                            ),
                             if (isCompactHeight) ...[
                               const SizedBox(height: 12),
                               quickBar,
@@ -286,10 +398,10 @@ class _DashboardPageState extends State<DashboardPage>
                               onEditDiaper: _openDiaperEditDialog,
                               onEditFeeding: _openFeedingEditDialog,
                             ),
-                            const SizedBox(height: 12),
-                            // 常設免責注記フッター（箱なし・最低 12sp・2 行）
+                            const SizedBox(height: 14),
+                            // 常設免責注記フッター（箱なし・最低 12sp・範囲表示も仮目安であることを明記）
                             Text(
-                              '※ 参考目安（仮分析・デモ値）であり医療診断ではありません。心配な症状がある場合は医療機関へご相談ください。',
+                              '※ 推定や尿素量・pH の範囲表示は参考目安（仮分析・デモ値）であり医療診断ではありません。心配な症状がある場合は医療機関へご相談ください。',
                               key: const Key('disclaimer_footer'),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 fontSize: 12,
