@@ -12,9 +12,13 @@ class CryReasonHeroCard extends StatelessWidget {
   const CryReasonHeroCard({
     super.key,
     required this.result,
+    this.careHint,
   });
 
   final CryAnalysisResult result;
+
+  /// 表示するケアヒント（未指定時はカテゴリの先頭バリエーションを使用）。
+  final String? careHint;
 
   static IconData iconForReason(CryReason reason) => switch (reason) {
         CryReason.hungry => Icons.restaurant_rounded,
@@ -159,7 +163,8 @@ class CryReasonHeroCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            top.reason.careHint,
+            careHint ?? top.reason.careHint,
+            key: const Key('hero_care_hint'),
             style: theme.textTheme.bodyMedium?.copyWith(
               fontSize: 13,
               color: topColors.onBackground,

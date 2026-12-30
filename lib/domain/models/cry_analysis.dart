@@ -9,28 +9,52 @@ enum CryReason {
     title: '体調・水分状態が気になる',
     shortLabel: '体調・水分',
     subtitle: '尿データ傾向や回数からの参考推定',
-    careHint: '顔色・体温・機嫌もあわせて確認し、心配な時は医療機関へ。',
+    careHints: [
+      '顔色・体温・機嫌もあわせて確認し、心配な時は医療機関へ。',
+      'いつもと様子が違わないか観察し、気になる時は医療機関へご相談を。',
+      '熱や機嫌、水分がとれているかを確認し、不安があれば医療機関へ。',
+      '元気や呼吸、肌の色なども見て、心配な時は早めに医療機関へ。',
+      '体調の変化がないか落ち着いて確認し、気になる症状は医療機関へ。',
+    ],
     tieBreakPriority: 0,
   ),
   hungry(
     title: 'お腹が空いた',
     shortLabel: 'お腹が空いた',
     subtitle: '前回のご飯からの経過時間',
-    careHint: '前回のご飯から時間がたっています。授乳やミルクを確認してみましょう。',
+    careHints: [
+      '前回のご飯から時間がたっています。授乳やミルクを確認してみましょう。',
+      'そろそろお腹が空く頃かもしれません。授乳やミルクの時間をみてみましょう。',
+      '口を動かす仕草があれば空腹のサインかも。授乳やミルクを試してみましょう。',
+      '前回から間があいています。ミルクや授乳で落ち着くか確認してみましょう。',
+      'お腹が空いて泣いている可能性があります。授乳やミルクを準備してみましょう。',
+    ],
     tieBreakPriority: 1,
   ),
   diaper(
     title: 'おむつ替えが必要',
     shortLabel: 'おむつ替え',
     subtitle: '前回のおむつ替えからの経過時間',
-    careHint: '濡れや汚れで不快かもしれません。おむつの中を確認してみましょう。',
+    careHints: [
+      '濡れや汚れで不快かもしれません。おむつの中を確認してみましょう。',
+      'そろそろおむつ替えの頃かもしれません。濡れていないか見てみましょう。',
+      'ムレや濡れが気になっているかも。おむつをそっと確認してみましょう。',
+      'おむつが汚れていると不快になりやすいです。一度チェックしてみましょう。',
+      '前回のおむつ替えから時間がたっています。替えてさっぱりさせてみましょう。',
+    ],
     tieBreakPriority: 2,
   ),
   sleepyOrComfort(
     title: '眠い・甘えたい',
     shortLabel: '眠い・甘え',
     subtitle: 'その他の要因',
-    careHint: '抱っこやお部屋の環境を整えて、落ち着ける時間をつくってみましょう。',
+    careHints: [
+      '抱っこやお部屋の環境を整えて、落ち着ける時間をつくってみましょう。',
+      '少し眠かったり甘えたい気分かも。やさしく抱っこして様子を見ましょう。',
+      '照明や音を少し落ち着かせて、トントンと安心させてあげましょう。',
+      '安心したいタイミングかもしれません。抱っこや声かけで寄り添ってみましょう。',
+      '疲れや眠気が出ているのかも。静かな環境でゆっくり落ち着かせてみましょう。',
+    ],
     tieBreakPriority: 3,
   );
 
@@ -38,14 +62,17 @@ enum CryReason {
     required this.title,
     required this.shortLabel,
     required this.subtitle,
-    required this.careHint,
+    required this.careHints,
     required this.tieBreakPriority,
   });
 
   final String title;
   final String shortLabel;
   final String subtitle;
-  final String careHint;
+  final List<String> careHints;
+
+  /// 後方互換用ゲッター（先頭バリエーションを返す）。
+  String get careHint => careHints.first;
 
   /// 確率・端数同値時の優先順位（小さいほど優先）:
   /// `health > hungry > diaper > sleepyOrComfort`

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -70,15 +71,18 @@ class DashboardController extends ChangeNotifier {
     required this._analyzer,
     this._demoSensorControl,
     Clock? clock,
+    Random? random,
     this.enableDemoControls = true,
     this.analysisDebounce = Duration.zero,
-  }) : _clock = clock ?? systemClock;
+  })  : _clock = clock ?? systemClock,
+        _random = random ?? Random();
 
   final UrineSensorRepository _urineSensorRepository;
   final CareRecordRepository _careRecordRepository;
   final CryReasonAnalyzer _analyzer;
   final DemoSensorControl? _demoSensorControl;
   final Clock _clock;
+  final Random _random;
 
   final bool enableDemoControls;
   final Duration analysisDebounce;
@@ -91,9 +95,13 @@ class DashboardController extends ChangeNotifier {
   UrineSensorSnapshot _urineSnapshot = const UrineSensorSnapshot.disconnected();
   CryAnalysisResult? _analysisResult;
   DateTime _nowUtc = DateTime.now().toUtc();
+  String? _currentCareHint;
+  CryReason? _lastHintReason;
+  int? _lastHintIndex;
 
   bool _isInitialized = false;
   bool _isDisposed = false;
+  bool _isApplyingPreset = false;
   bool _isDiaperMutating = false;
   bool _isFeedingMutating = false;
   int _analysisGeneration = 0;
@@ -107,6 +115,7 @@ class DashboardController extends ChangeNotifier {
   CareRecords get careRecords => _careRecords;
   UrineSensorSnapshot get urineSnapshot => _urineSnapshot;
   CryAnalysisResult? get analysisResult => _analysisResult;
+  String? get currentCareHint => _currentCareHint;
   DateTime get nowUtc => _nowUtc;
   bool get isInitialized => _isInitialized;
   bool get isDiaperMutating => _isDiaperMutating;
@@ -139,13 +148,13 @@ class DashboardController extends ChangeNotifier {
 
     _sensorSubscription = _urineSensorRepository.watchLatest().listen(
       (snapshot) {
-        if (_isDisposed) return;
+        if (_isDisposed || _isApplyingPreset) return;
         _urineSnapshot = snapshot;
         _nowUtc = _clock().toUtc();
         _scheduleAnalysis();
       },
       onError: (Object error, StackTrace stackTrace) {
-        if (_isDisposed) return;
+        if (_isDisposed || _isApplyingPreset) return;
         _urineSnapshot = const UrineSensorSnapshot.error();
         _nowUtc = _clock().toUtc();
         _scheduleAnalysis();
@@ -342,14 +351,23 @@ class DashboardController extends ChangeNotifier {
     final demo = _demoSensorControl;
     if (_isDisposed || !enableDemoControls || demo == null) return;
 
+    _analysisDebounceTimer?.cancel();
     _beginMutation(keepUndo: false);
     _nowUtc = _clock().toUtc();
     final bundle = buildDemoPreset(preset, nowUtc: _nowUtc);
     _careRecords = bundle.careRecords;
     _urineSnapshot = bundle.urineSnapshot;
-    await _careRecordRepository.save(_careRecords);
-    await demo.applySnapshot(bundle.urineSnapshot);
-    await _runAnalysisNow();
+    _isApplyingPreset = true;
+    try {
+      await _careRecordRepository.save(_careRecords);
+      await demo.applySnapshot(bundle.urineSnapshot);
+      // broadcast StreamController の非同期配送による重複再計算を確実に吸収する。
+      await Future<void>.microtask(() {});
+    } finally {
+      _isApplyingPreset = false;
+    }
+    if (_isDisposed) return;
+    await _runAnalysisNow(forceReselectHint: true);
   }
 
   /// デモシートから尿素量・pH を変更する（`measuredAtUtc` を現在時刻へ更新）。
@@ -398,7 +416,7 @@ class DashboardController extends ChangeNotifier {
     unawaited(_runAnalysisNow());
   }
 
-  Future<void> _runAnalysisNow() async {
+  Future<void> _runAnalysisNow({bool forceReselectHint = false}) async {
     if (_isDisposed) return;
     final generation = ++_analysisGeneration;
     final input = CryAnalysisInput(
@@ -411,7 +429,39 @@ class DashboardController extends ChangeNotifier {
       return;
     }
     _analysisResult = result;
+    _selectCareHint(
+      result.topReason.reason,
+      forceReselect: forceReselectHint,
+    );
     _safeNotify();
+  }
+
+  void _selectCareHint(CryReason reason, {required bool forceReselect}) {
+    final hints = reason.careHints;
+    if (hints.isEmpty) {
+      _lastHintReason = reason;
+      _lastHintIndex = null;
+      _currentCareHint = null;
+      return;
+    }
+    if (_lastHintReason == reason && !forceReselect && _currentCareHint != null) {
+      return;
+    }
+
+    final int nextIndex;
+    if (_lastHintReason == reason &&
+        forceReselect &&
+        _lastHintIndex != null &&
+        hints.length > 1) {
+      nextIndex = (_lastHintIndex! + 1 + _random.nextInt(hints.length - 1)) %
+          hints.length;
+    } else {
+      nextIndex = _random.nextInt(hints.length);
+    }
+
+    _lastHintReason = reason;
+    _lastHintIndex = nextIndex;
+    _currentCareHint = hints[nextIndex];
   }
 
   void _scheduleNextMinuteTick() {
