@@ -263,9 +263,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('sample_data_chip')), findsOneWidget);
-      expect(find.text('サンプルデータ表示中'), findsOneWidget);
+      expect(find.text('サンプル値'), findsOneWidget);
       expect(find.text('泣いている理由の可能性'), findsOneWidget);
-      expect(find.text('目安範囲内'), findsNWidgets(2));
+      expect(find.text('目安内'), findsNWidgets(2));
       expect(find.textContaining('正常'), findsNothing);
       expect(find.textContaining('注意'), findsNothing);
       expect(find.textContaining('泣き声'), findsNothing);
@@ -571,6 +571,179 @@ void main() {
           handle.dispose();
         }
       });
+    }
+
+    for (final size in const [
+      Size(412, 915),
+      Size(390, 844),
+    ]) {
+      testWidgets(
+        'fits completely in one screen with Android system bars at ${size.width.toInt()}x${size.height.toInt()}',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.padding = const FakeViewPadding(
+            left: 0,
+            top: 36,
+            right: 0,
+            bottom: 48,
+          );
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetPadding);
+
+          final env = await _createControllers(clock: () => baseNow);
+          addTearDown(() async {
+            env.dashboard.dispose();
+            env.theme.dispose();
+            await env.sensor.dispose();
+          });
+
+          await tester.pumpWidget(
+            BabiLinkApp(
+              dashboardController: env.dashboard,
+              themeController: env.theme,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          final scrollableState = tester.state<ScrollableState>(
+            find.byType(Scrollable),
+          );
+          expect(
+            scrollableState.position.maxScrollExtent,
+            0.0,
+            reason:
+                'Expected maxScrollExtent == 0 at ${size.width}x${size.height} with system bars',
+          );
+
+          final barTop =
+              tester.getTopLeft(find.byKey(const Key('quick_record_bar_pinned'))).dy;
+          for (final keyName in const [
+            'hero_top_reason_title',
+            'urea_metric_card',
+            'ph_metric_card',
+            'diaper_record_card',
+            'feeding_record_card',
+            'disclaimer_footer',
+          ]) {
+            final rect = tester.getRect(find.byKey(Key(keyName)));
+            expect(
+              rect.bottom,
+              lessThanOrEqualTo(barTop + 0.5),
+              reason: '$keyName should fit above QuickRecordBar',
+            );
+          }
+          expect(
+            tester.getBottomLeft(find.byKey(const Key('quick_record_bar_pinned'))).dy,
+            lessThanOrEqualTo(size.height + 0.5),
+          );
+        },
+      );
+    }
+
+    for (final size in const [
+      Size(360, 640),
+      Size(412, 915),
+    ]) {
+      testWidgets(
+        'worst-case long text and warning state renders without overflow at ${size.width.toInt()}x${size.height.toInt()}',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          final diaper23h59m =
+              baseNow.subtract(const Duration(hours: 23, minutes: 59));
+          final env = await _createControllers(
+            clock: () => baseNow,
+            initialPrefs: {
+              'babi_link_care_records_v1':
+                  '{"schemaVersion":1,"firstLaunchSeeded":true,"isSampleData":true,'
+                      '"trackingStartedAtUtc":"${diaper23h59m.toIso8601String()}",'
+                      '"diaperTimestampsUtc":["${diaper23h59m.toIso8601String()}"],'
+                      '"lastFeedingAtUtc":null}',
+              'babi_link_mock_sensor_v1':
+                  '{"schemaVersion":1,"status":"connected","ureaPercent":4.2,"ph":8.2,'
+                      '"measuredAtUtc":"${baseNow.toIso8601String()}"}',
+            },
+          );
+          addTearDown(() async {
+            env.dashboard.dispose();
+            env.theme.dispose();
+            await env.sensor.dispose();
+          });
+
+          await tester.pumpWidget(
+            BabiLinkApp(
+              dashboardController: env.dashboard,
+              themeController: env.theme,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('hero_top_reason_title')))
+                .data,
+            '体調・水分状態が気になる',
+          );
+          expect(
+            find.textContaining('記録・データが不足しているため参考表示です'),
+            findsOneWidget,
+          );
+          expect(find.text('23時間59分前'), findsOneWidget);
+          expect(find.text('高め・要確認'), findsNWidgets(2));
+        },
+      );
+    }
+
+    for (final scale in const [1.15, 1.25]) {
+      testWidgets(
+        'renders without overflow at 360x640 boundary with textScale=$scale',
+        (tester) async {
+          tester.view.physicalSize = const Size(360, 640);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          final env = await _createControllers(clock: () => baseNow);
+          addTearDown(() async {
+            env.dashboard.dispose();
+            env.theme.dispose();
+            await env.sensor.dispose();
+          });
+
+          await tester.pumpWidget(
+            MediaQuery(
+              data: MediaQueryData(
+                size: const Size(360, 640),
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: BabiLinkApp(
+                dashboardController: env.dashboard,
+                themeController: env.theme,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          // 1.15x は 2 列横並び（同じ Y 座標）、1.25x は 1 列縦並び（下側カードの Y が大きい）
+          final ureaTop =
+              tester.getTopLeft(find.byKey(const Key('urea_metric_card'))).dy;
+          final phTop =
+              tester.getTopLeft(find.byKey(const Key('ph_metric_card'))).dy;
+          if (scale < 1.20) {
+            expect(ureaTop, equals(phTop));
+          } else {
+            expect(phTop, greaterThan(ureaTop));
+          }
+        },
+      );
     }
   });
 }
