@@ -24,16 +24,16 @@ enum UrineMetricStatus {
   /// 尿素量用の状態ラベル（医学的断定に見える「正常」「注意」は使用しない）。
   String get ureaLabel => switch (this) {
         UrineMetricStatus.low => '低め',
-        UrineMetricStatus.inRange => '目安範囲内',
-        UrineMetricStatus.high => '高め（要確認）',
+        UrineMetricStatus.inRange => '目安内',
+        UrineMetricStatus.high => '高め・要確認',
         UrineMetricStatus.unknown => '未取得',
       };
 
   /// 尿 pH 用の状態ラベル（医学的断定に見える「正常」「注意」は使用しない）。
   String get phLabel => switch (this) {
-        UrineMetricStatus.low => '低め（要確認）',
-        UrineMetricStatus.inRange => '目安範囲内',
-        UrineMetricStatus.high => '高め（要確認）',
+        UrineMetricStatus.low => '低め・要確認',
+        UrineMetricStatus.inRange => '目安内',
+        UrineMetricStatus.high => '高め・要確認',
         UrineMetricStatus.unknown => '未取得',
       };
 }
