@@ -15,7 +15,7 @@ import '../widgets/quick_record_bar.dart';
 import '../widgets/record_edit_dialog.dart';
 import '../widgets/urine_sensor_section.dart';
 
-/// BabiLink メイン 1 画面ダッシュボード。
+/// BabiLink メイン 1 画面ダッシュボード（v3 刷新: 1 画面完結レイアウト）。
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
@@ -176,7 +176,41 @@ class _DashboardPageState extends State<DashboardPage>
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('BabiLink'),
+            toolbarHeight: 48,
+            titleSpacing: 16,
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('BabiLink'),
+                if (careRecords.isSampleData) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Container(
+                      key: const Key('sample_data_chip'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.sampleChipBackground,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'サンプル値',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 11.5,
+                          color: palette.sampleChipForeground,
+                          fontWeight: FontWeight.w700,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
             actions: [
               PopupMenuButton<ThemeMode>(
                 key: const Key('theme_mode_button'),
@@ -221,7 +255,8 @@ class _DashboardPageState extends State<DashboardPage>
             bottom: isCompactHeight,
             child: analysis == null
                 ? const Center(child: CircularProgressIndicator())
-                : Center(
+                : Align(
+                    alignment: Alignment.topCenter,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 640),
                       child: SingleChildScrollView(
@@ -229,81 +264,37 @@ class _DashboardPageState extends State<DashboardPage>
                           16,
                           8,
                           16,
-                          isCompactHeight ? 24 : 28,
+                          isCompactHeight ? 16 : 12,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (careRecords.isSampleData) ...[
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Container(
-                                  key: const Key('sample_data_chip'),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: palette.sampleChipBackground,
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.science_outlined,
-                                        size: 16,
-                                        color: palette.sampleChipForeground,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Flexible(
-                                        child: Text(
-                                          'サンプルデータ表示中',
-                                          style: theme.textTheme.labelMedium
-                                              ?.copyWith(
-                                            color: palette.sampleChipForeground,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
                             CryReasonHeroCard(result: analysis),
                             if (isCompactHeight) ...[
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 12),
                               quickBar,
                             ],
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 14),
                             UrineSensorSection(
                               snapshot: urineSnapshot,
                               nowUtc: nowUtc,
                             ),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 14),
                             CareRecordsSection(
                               careRecords: careRecords,
                               nowUtc: nowUtc,
                               onEditDiaper: _openDiaperEditDialog,
                               onEditFeeding: _openFeedingEditDialog,
                             ),
-                            const SizedBox(height: 24),
-                            // 常設免責注記フッター
-                            Container(
+                            const SizedBox(height: 12),
+                            // 常設免責注記フッター（箱なし・最低 12sp・2 行）
+                            Text(
+                              '※ 参考目安（仮分析・デモ値）であり医療診断ではありません。心配な症状がある場合は医療機関へご相談ください。',
                               key: const Key('disclaimer_footer'),
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Text(
-                                '※ 本表示は参考目安（仮分析・デモ値）であり、医療判断・診断を行うものではありません。心配な症状がある場合は医療機関へご相談ください。',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                  height: 1.5,
-                                ),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                height: 1.4,
                               ),
                             ),
                           ],

@@ -5,7 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/elapsed_time_formatter.dart';
 import '../../domain/models/care_records.dart';
 
-/// お世話記録セクション（おむつ替え経過時間＋24時間回数、前回のご飯経過時間）。
+/// お世話記録セクション（v3 刷新: 2 列横並び・操作可能カード全体タップ）。
 ///
 /// メインカードでは経過時間のみを表示する（絶対ローカル時刻は編集ダイアログ・SnackBar で表示）。
 class CareRecordsSection extends StatelessWidget {
@@ -25,47 +25,64 @@ class CareRecordsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final palette = context.babiPalette;
     final diaperElapsed =
         formatElapsedTime(careRecords.latestDiaperAtUtc, nowUtc);
     final feedingElapsed =
         formatElapsedTime(careRecords.lastFeedingAtUtc, nowUtc);
     final diaperCount24h = careRecords.diaperCountLast24Hours(nowUtc);
 
+    final diaperCard = _CareRecordCard(
+      cardKey: const Key('diaper_record_card'),
+      editButtonKey: const Key('edit_diaper_button'),
+      title: 'おむつ替え',
+      primaryValue: diaperElapsed,
+      secondaryText: '24時間で $diaperCount24h回',
+      semanticsLabel:
+          '前回のおむつ替え、$diaperElapsed、24時間で$diaperCount24h回。タップして編集',
+      onEdit: onEditDiaper,
+    );
+
+    final feedingCard = _CareRecordCard(
+      cardKey: const Key('feeding_record_card'),
+      editButtonKey: const Key('edit_feeding_button'),
+      title: '前回のご飯',
+      primaryValue: feedingElapsed,
+      secondaryText: 'タップで時刻修正',
+      semanticsLabel: '前回のご飯、$feedingElapsed。タップで時刻修正',
+      onEdit: onEditFeeding,
+    );
+
+    final width = MediaQuery.sizeOf(context).width;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final isSingleColumn = width < 360 || textScale >= 1.20;
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           'お世話の記録',
-          style: theme.textTheme.titleMedium?.copyWith(
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontSize: 13,
             fontWeight: FontWeight.w700,
             color: theme.colorScheme.onSurface,
           ),
         ),
-        const SizedBox(height: 12),
-        _CareRecordCard(
-          cardKey: const Key('diaper_record_card'),
-          editButtonKey: const Key('edit_diaper_button'),
-          icon: Icons.baby_changing_station_rounded,
-          iconColors: palette.diaper,
-          title: '前回のおむつ替え',
-          primaryValue: diaperElapsed,
-          secondaryText: '$diaperCount24h回 / 直近24時間',
-          editTooltip: 'おむつ替えの記録を編集',
-          onEdit: onEditDiaper,
-        ),
-        const SizedBox(height: 12),
-        _CareRecordCard(
-          cardKey: const Key('feeding_record_card'),
-          editButtonKey: const Key('edit_feeding_button'),
-          icon: Icons.restaurant_rounded,
-          iconColors: palette.hungry,
-          title: '前回のご飯',
-          primaryValue: feedingElapsed,
-          secondaryText: '前回からの経過時間',
-          editTooltip: 'ご飯の記録を編集',
-          onEdit: onEditFeeding,
-        ),
+        const SizedBox(height: 8),
+        if (isSingleColumn) ...[
+          diaperCard,
+          const SizedBox(height: 10),
+          feedingCard,
+        ] else
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: diaperCard),
+                const SizedBox(width: 10),
+                Expanded(child: feedingCard),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -75,105 +92,120 @@ class _CareRecordCard extends StatelessWidget {
   const _CareRecordCard({
     required this.cardKey,
     required this.editButtonKey,
-    required this.icon,
-    required this.iconColors,
     required this.title,
     required this.primaryValue,
     required this.secondaryText,
-    required this.editTooltip,
+    required this.semanticsLabel,
     required this.onEdit,
   });
 
   final Key cardKey;
   final Key editButtonKey;
-  final IconData icon;
-  final ReasonColorPair iconColors;
   final String title;
   final String primaryValue;
   final String secondaryText;
-  final String editTooltip;
+  final String semanticsLabel;
   final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final palette = context.babiPalette;
 
-    return Card(
-      key: cardKey,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: iconColors.background,
-                        borderRadius: BorderRadius.circular(14),
+    // InkWell の SemanticsAction.tap を消さずに単一の自然な読み上げを実現するため、
+    // Semantics -> Material(cardKey) -> InkWell(editButtonKey) -> ExcludeSemantics の階層を厳守する。
+    return Semantics(
+      container: true,
+      button: true,
+      label: semanticsLabel,
+      child: Material(
+        key: cardKey,
+        color: theme.colorScheme.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: palette.interactiveCardBorder),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: editButtonKey,
+          onTap: onEdit,
+          child: ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
                       ),
-                      child: Icon(
-                        icon,
-                        size: 22,
-                        color: iconColors.accent,
+                      const SizedBox(width: 4),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '編集',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontSize: 11.5,
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 15,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Flexible(
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
                       child: Text(
-                        title,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                        primaryValue,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
                           color: theme.colorScheme.onSurface,
+                          height: 1.15,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
-                  ],
-                ),
-                Tooltip(
-                  message: editTooltip,
-                  child: OutlinedButton.icon(
-                    key: editButtonKey,
-                    onPressed: onEdit,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      foregroundColor: theme.colorScheme.onSurface,
-                    ),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: const Text('編集'),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              primaryValue,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: theme.colorScheme.onSurface,
+                  const SizedBox(height: 4),
+                  Text(
+                    secondaryText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 12,
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              secondaryText,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
